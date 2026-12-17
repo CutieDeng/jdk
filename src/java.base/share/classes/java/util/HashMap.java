@@ -927,7 +927,7 @@ public class HashMap<K,V> extends AbstractMap<K,V>
      * @return an array ready to be filled and returned from {@code toArray()} method.
      */
     @SuppressWarnings("unchecked")
-    <T> T[] prepareArray(T[] a) {
+    final <T> T[] prepareArray(T[] a) {
         int size = this.size;
         if (a.length < size) {
             return (T[]) java.lang.reflect.Array
@@ -1475,8 +1475,8 @@ public class HashMap<K,V> extends AbstractMap<K,V>
     }
 
     // These methods are also used when serializing HashSets
-    float loadFactor() { return loadFactor; }
-    int capacity() {
+    final float loadFactor() { return loadFactor; }
+    final int capacity() {
         return (table != null) ? table.length :
             (threshold > 0) ? threshold :
             DEFAULT_INITIAL_CAPACITY;

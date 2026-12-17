@@ -1022,22 +1022,26 @@ final class SwissTable<K,V> extends HashMap<K,V> {
 
     // ---- HashMap internals used by HashSet, the views and serialization ----------------------
 
+    // HashMap.java declares capacity(), loadFactor() and prepareArray(T[]) final, and HashSet calls
+    // them on its map, a SwissTable where `new HashMap` is redirected. javac rejects an override of
+    // a final method, so they are declared here as swissCapacity, swissLoadFactor and
+    // swissPrepareArray; the class file parser clears ACC_FINAL on the three HashMap methods and
+    // gives these the HashMap names (InstanceKlass::swiss_table_final_override), making them
+    // overrides. Call them by the HashMap names only: the SwissTable names do not exist at run time.
+
     /** Bucket count reported in the serial form (HashMap and HashSet): the slot capacity. */
-    @Override
-    int capacity() {
+    int swissCapacity() {
         SwissTableBuffer t = buf;
         return t.capacity == 0 ? 16 : t.capacity;
     }
 
     /** The load factor requested at construction (serial form of HashMap and HashSet). */
-    @Override
-    float loadFactor() {
+    float swissLoadFactor() {
         return buf.aux instanceof Float f ? f : DEFAULT_LOAD_FACTOR;
     }
 
-    @Override
     @SuppressWarnings("unchecked")
-    <T> T[] prepareArray(T[] a) {
+    <T> T[] swissPrepareArray(T[] a) {
         int size = size();
         if (a.length < size)
             return (T[]) java.lang.reflect.Array.newInstance(a.getClass().getComponentType(), size);
@@ -1054,6 +1058,17 @@ final class SwissTable<K,V> extends HashMap<K,V> {
     @Override
     <T> T[] valuesToArray(T[] a) {
         return slotsToArray(a, 1);
+    }
+
+    // The views call these instead of keysToArray(prepareArray(a)) so that the name prepareArray
+    // appears in this class's constant pool: that is where the class file parser takes it from when
+    // it renames swissPrepareArray (a nested class has its own constant pool).
+    <T> T[] keysToPreparedArray(T[] a) {
+        return keysToArray(prepareArray(a));
+    }
+
+    <T> T[] valuesToPreparedArray(T[] a) {
+        return valuesToArray(prepareArray(a));
     }
 
     private <T> T[] slotsToArray(T[] a, int which) {
@@ -1108,7 +1123,7 @@ final class SwissTable<K,V> extends HashMap<K,V> {
             return true;
         }
         public Object[] toArray() { return keysToArray(new Object[SwissTable.this.size()]); }
-        public <T> T[] toArray(T[] a) { return keysToArray(prepareArray(a)); }
+        public <T> T[] toArray(T[] a) { return keysToPreparedArray(a); }
         public Spliterator<K> spliterator() {
             return new SlotSpliterator<>(buf, KEYS, 0, -1, 0, 0);
         }
@@ -1134,7 +1149,7 @@ final class SwissTable<K,V> extends HashMap<K,V> {
         public Iterator<V> iterator() { return new ValueIterator(); }
         public boolean contains(Object o) { return containsValue(o); }
         public Object[] toArray() { return valuesToArray(new Object[SwissTable.this.size()]); }
-        public <T> T[] toArray(T[] a) { return valuesToArray(prepareArray(a)); }
+        public <T> T[] toArray(T[] a) { return valuesToPreparedArray(a); }
         public Spliterator<V> spliterator() {
             return new SlotSpliterator<>(buf, VALUES, 0, -1, 0, 0);
         }

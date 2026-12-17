@@ -2214,6 +2214,31 @@ Method* ClassFileParser::parse_method(const ClassFileStream* const cfs,
     verify_legal_method_modifiers(flags, is_interface, name, CHECK_NULL);
   }
 
+  // The HashMap methods SwissTable overrides although HashMap.java declares them final (see
+  // InstanceKlass::swiss_table_final_override). Done whether or not UseSwissTable is on, so that
+  // classes from a CDS archive and classes parsed again by JVMTI have the same methods.
+  u2 method_name_index = name_index;
+  if (_loader_data->is_the_null_class_loader_data()) {
+    const char* base_name = InstanceKlass::swiss_table_final_override(_class_name, name, signature);
+    if (base_name != nullptr) {
+      if (_class_name == vmSymbols::java_util_HashMap()) {
+        flags &= ~JVM_ACC_FINAL;
+      } else {
+        // SwissTable's calls of the method name it, so its constant pool has the HashMap name.
+        method_name_index = 0;
+        for (int i = 1; i < cp_size; i++) {
+          if (cp->tag_at(i).is_utf8() && cp->symbol_at(i)->equals(base_name)) {
+            method_name_index = checked_cast<u2>(i);
+            break;
+          }
+        }
+        guarantee_property(method_name_index != 0,
+                           "No constant pool entry for method name %s in class file %s",
+                           base_name, CHECK_NULL);
+      }
+    }
+  }
+
   if (name == vmSymbols::object_initializer_name() && is_interface) {
     classfile_parse_error("Interface cannot have a method named <init>, class file %s", THREAD);
     return nullptr;
@@ -2663,14 +2688,14 @@ Method* ClassFileParser::parse_method(const ClassFileStream* const cfs,
                                      access_flags,
                                      &sizes,
                                      ConstMethod::NORMAL,
-                                     _cp->symbol_at(name_index),
+                                     _cp->symbol_at(method_name_index),
                                      CHECK_NULL);
 
   ClassLoadingService::add_class_method_size(m->size()*wordSize);
 
   // Fill in information from fixed part (access_flags already set)
   m->set_constants(_cp);
-  m->set_name_index(name_index);
+  m->set_name_index(method_name_index);
   m->set_signature_index(signature_index);
   m->constMethod()->compute_from_signature(cp->symbol_at(signature_index), access_flags.is_static());
   assert(args_size < 0 || args_size == m->size_of_parameters(), "");

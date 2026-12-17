@@ -830,6 +830,13 @@ public:
   // UseSwissTable: whether SwissTable has a counterpart for every HashMap constructor and for
   // HashMap.newHashMap (checked once at startup; the redirection depends on it).
   static bool swiss_table_counterparts_complete(const char** missing);
+  // HashMap methods that HashMap.java declares final and that SwissTable overrides, for the class
+  // file parser. A boot-loaded java/util/HashMap method with one of these names and descriptors
+  // loses ACC_FINAL; a java/util/SwissTable method declared under the SwissTable name (javac
+  // rejects an override of a final method) takes the HashMap name. Returns that HashMap name for
+  // a method of class_name with the given name and signature, else null.
+  static const char* swiss_table_final_override(const Symbol* class_name, const Symbol* name,
+                                                const Symbol* signature);
   // UseSwissTable: the class whose mirror Object.getClass() reports for an object of
   // class k (the base class for a native representation, else k itself).
   static Klass* native_collection_reported_class(Klass* k);

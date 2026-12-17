@@ -33,6 +33,7 @@
 #include "classfile/classLoaderData.inline.hpp"
 #include "classfile/javaClasses.hpp"
 #include "classfile/moduleEntry.hpp"
+#include "classfile/symbolTable.hpp"
 #include "classfile/systemDictionary.hpp"
 #include "classfile/systemDictionaryShared.hpp"
 #include "classfile/verifier.hpp"
@@ -1529,9 +1530,47 @@ Method* InstanceKlass::swiss_table_call_target(const Method* resolved, const Kla
   return nullptr;
 }
 
+// HashSet calls these on its map, which is a SwissTable where `new HashMap` is redirected.
+static const struct {
+  const char* base_name;
+  const char* swiss_name;
+  const char* signature;
+} swiss_table_final_overrides[] = {
+  { "capacity",     "swissCapacity",     "()I" },
+  { "loadFactor",   "swissLoadFactor",   "()F" },
+  { "prepareArray", "swissPrepareArray", "([Ljava/lang/Object;)[Ljava/lang/Object;" },
+};
+
+const char* InstanceKlass::swiss_table_final_override(const Symbol* class_name, const Symbol* name,
+                                                      const Symbol* signature) {
+  const bool is_base = class_name == vmSymbols::java_util_HashMap();
+  if (!is_base && class_name != vmSymbols::java_util_SwissTable()) {
+    return nullptr;
+  }
+  for (size_t i = 0; i < ARRAY_SIZE(swiss_table_final_overrides); i++) {
+    const char* declared = is_base ? swiss_table_final_overrides[i].base_name
+                                   : swiss_table_final_overrides[i].swiss_name;
+    if (name->equals(declared) && signature->equals(swiss_table_final_overrides[i].signature)) {
+      return swiss_table_final_overrides[i].base_name;
+    }
+  }
+  return nullptr;
+}
+
 bool InstanceKlass::swiss_table_counterparts_complete(const char** missing) {
   InstanceKlass* base = vmClasses::HashMap_klass();
   InstanceKlass* swiss = vmClasses::SwissTable_klass();
+  // The final methods SwissTable overrides: not final in HashMap, overridden in SwissTable.
+  for (size_t i = 0; i < ARRAY_SIZE(swiss_table_final_overrides); i++) {
+    TempNewSymbol name = SymbolTable::new_symbol(swiss_table_final_overrides[i].base_name);
+    TempNewSymbol sig = SymbolTable::new_symbol(swiss_table_final_overrides[i].signature);
+    Method* m = base->find_method(name, sig);
+    Method* counterpart = swiss->find_method(name, sig);
+    if (m == nullptr || m->is_final() || counterpart == nullptr || counterpart->is_static()) {
+      *missing = m != nullptr ? m->name_and_sig_as_C_string() : swiss_table_final_overrides[i].base_name;
+      return false;
+    }
+  }
   Array<Method*>* methods = base->methods();
   for (int i = 0; i < methods->length(); i++) {
     Method* m = methods->at(i);
